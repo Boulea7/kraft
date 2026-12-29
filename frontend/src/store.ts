@@ -162,6 +162,7 @@ export const useStore = create<State>((set, get) => ({
           // cursor, but a successful retry still means writes can resume.
           settledRead = Math.max(settledRead, read);
           set({ loadError: null });
+          for (const i of list.items) if (!get().workItems[i.id]) get().hydrateItem(i.id).catch(() => {});
           return;
         }
       }

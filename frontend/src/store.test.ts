@@ -505,6 +505,31 @@ describe("bootstrap", () => {
     expect(useStore.getState().lastSeq).toBe(52);
   });
 
+  it("hydrates only missing rows when live events overtake all three board reads", async () => {
+    const api = await import("./api");
+    const { applyEvent, bootstrap } = useStore.getState();
+    const restored = ev({ seq: 51, work_item_id: "w2", type: "work_item_restored" });
+    applyEvent(restored);
+    let seq = 51;
+    const list = vi.spyOn(api, "listWorkItems").mockImplementation(async () => {
+      const cursor = seq;
+      applyEvent(ev({ seq: ++seq, type: "node_completed", payload: { node_id: "plan" } }));
+      return { items: [baseItem(), baseItem({ id: "w2" })], cursor };
+    });
+    const getItem = vi.spyOn(api, "getWorkItem").mockResolvedValue({
+      ...baseItem({ id: "w2", title: "fresh" }), worker_sessions: [],
+    } as never);
+    vi.spyOn(api, "getEvents").mockResolvedValue([restored]);
+
+    await bootstrap();
+    await vi.waitFor(() => expect(hydrateInFlight()).toBe(0));
+    expect(list).toHaveBeenCalledTimes(3);
+    expect(getItem).toHaveBeenCalledExactlyOnceWith("w2");
+    expect(useStore.getState().workItems.w2.title).toBe("fresh");
+    expect(useStore.getState().workItems.w1.completedNodes).toContain("plan");
+    expect(useStore.getState().lastSeq).toBe(54);
+  });
+
   it.each([false, true])("keeps a later snapshot from an earlier request (newer failure: %s)", async (failed) => {
     const list = vi.spyOn(await import("./api"), "listWorkItems").mockImplementationOnce(async () => {
       await new Promise((resolve) => setTimeout(resolve, 10));
